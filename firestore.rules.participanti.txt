@@ -1,0 +1,42 @@
+// ============================================================
+// ADAUGĂ aceste blocuri în firestore.rules, în interiorul lui:
+//   match /databases/{database}/documents { ... }
+// (lângă regulile existente pentru activities, events etc.)
+// ============================================================
+
+function pStaff() {
+  return request.auth != null
+    && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+    && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in ['owner', 'admin']
+    && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('active', true) != false;
+}
+
+// Participant = adresa Gmail verificată există în colecția "participants" (ID document = gmail cu litere mici)
+function pListed() {
+  return request.auth != null
+    && request.auth.token.email_verified == true
+    && exists(/databases/$(database)/documents/participants/$(request.auth.token.email.lower()))
+    && get(/databases/$(database)/documents/participants/$(request.auth.token.email.lower())).data.get('active', true) != false;
+}
+
+// Participanții se adaugă DOAR manual din consola Firebase (nimeni din site nu poate scrie aici)
+match /participants/{pid} {
+  allow read: if pStaff() || (pListed() && resource.data.email == request.auth.token.email.lower());
+  allow write: if false;
+}
+
+// Lista de acțiuni cu puncte: o gestionează adminii; participanții o pot citi
+match /pointActions/{xid} {
+  allow read: if pStaff() || pListed();
+  allow write: if pStaff();
+}
+
+// Punctele acordate: adminii scriu; fiecare participant citește doar ale lui
+match /awards/{aid} {
+  allow read: if pStaff() || (pListed() && resource.data.email == request.auth.token.email.lower());
+  allow create: if pStaff()
+    && request.resource.data.email is string
+    && request.resource.data.points is int
+    && request.resource.data.points >= -1000 && request.resource.data.points <= 1000;
+  allow update, delete: if pStaff();
+}
